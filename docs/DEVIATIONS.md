@@ -1782,3 +1782,9 @@ DB（`collector_asin`）に保存済みの未登録ASINを、周期に関係な�
 - 移行後は#107の`assess_duplicate_wait`（`register_saved`が回す）が確認する: 人が既に1行にしてメモを付けていれば再送せずMEMO_SAVED→LINKEDへ収束／候補が2件残れば待つ／全て消えていても、同じメモの行（人の手動再投入等）や未割当の新規行があれば再送せず待つ／全て消え他に行が無いときだけNOT_SUBMITTED（再送可）。
   ABANDONED・DUPLICATE_DELETE_WAITはどちらも`planner.OCCUPYING`なので、プールの占有は移行前後で変わらない。
 - テスト: `tests/unit/test_duplicate_wait.py`に追加。
+
+## 109. 登録専用実行の50,000 ASIN区切りを廃止（2026-12-17）
+
+利用者指示により、明示起動したregister_savedは保存済みの入力を1回5,000 ASIN以下で順に送る。登録専用Stateにstandalone_registrationを保存し、Engineのworkflow単位のmax_submit_asins判定だけを対象外にする。通常のworkflowの合計上限、各入力の5,000件制約、CSV保全、占有、結果不明の再送防止、停止要求は維持する。手元ランチャーの50,000件ごとの外側ループと保留全件再走査を削除し、ランチャー自体も版管理する。
+
+continue_past_needs_humanを明示している運用では、新たなUNKNOWN/AMBIGUOUSと自動照合で未解決のUNKNOWNを、その1件だけNEEDS_HUMANに分離する。時間切れまで関係のない後続を止めない。これは送信結果の確定や再送許可ではなく、入力・履歴・占有を維持する。

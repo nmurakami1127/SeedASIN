@@ -65,8 +65,41 @@ def test_registration_uses_separate_state_and_never_collects(tmp_path, monkeypat
             return self.st
     monkeypatch.setattr(registration, 'Engine', FakeEngine)
     st = registration.register_saved(cfg, None, object())
+    assert st.flags['standalone_registration'] is True
     assert st.tasks['submit:new'].result['asin_count'] == 12
     assert not list(tmp_path.glob('wf-*'))
+
+
+@pytest.mark.parametrize('standalone', [False, True])
+def test_only_standalone_registration_continues_after_50000(tmp_path, monkeypatch, standalone):
+    from dataclasses import asdict
+    from tests.unit.test_tool_submission import item
+    from tool_submission.ledger import SubmissionLedger
+    cfg = config(tmp_path)
+    cfg.submission_enabled = True
+    cfg.totals.max_submit_asins = 50000
+    cfg.totals.max_new_submissions_per_direction = None
+    cfg.daily.max_pages = cfg.daily.max_new_submissions_per_direction = cfg.daily.max_submit_asins = None
+    eng = Engine(None, object(), cfg, WorkflowStore(tmp_path))
+    eng.st = State('wf-boundary', '', cfg.to_dict(), cfg.sha256(),
+                   flags={'standalone_registration': standalone})
+    eng.st.tasks['previous'] = Task('previous', 'submit', 'US', status='DONE',
+                                   result={'asin_count': 50000, 'send_started': True})
+    it = item(n=5000)
+    eng.ledger.append(it.key, 'PLANNED', manifest=asdict(it))
+    task = Task('submit:k1', 'submit', 'US', result={'key': it.key, 'asin_count': 5000})
+    eng.st.tasks[task.id] = task
+    monkeypatch.setattr('workflow.engine.find_duplicates', lambda *a: [])
+    class AtToolBoundary(Exception): pass
+    def tool_boundary(): raise AtToolBoundary()
+    monkeypatch.setattr(eng, '_page', tool_boundary)
+    if standalone:
+        with pytest.raises(AtToolBoundary):
+            eng._run_submit(task)
+        assert task.status == 'PENDING'
+    else:
+        eng._run_submit(task)
+        assert task.status == 'HELD' and '50000' in task.detail
 
 
 def test_registration_allow_keys_include_repeat_plans_and_default_is_unchanged(tmp_path, monkeypatch):

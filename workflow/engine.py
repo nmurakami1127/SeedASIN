@@ -935,7 +935,8 @@ class Engine:
                         and x.result.get("direction") == item.direction]
             if cap is not None and len(same_dir) >= cap:
                 return self._set(t, "HELD", f"この実行で新しく投入できる件数（方向{item.direction}あたり{cap}件）に達しています")
-            if self._submit_asins_used() + item.asin_count > self.cfg.totals.max_submit_asins:
+            if (not self.st.flags.get('standalone_registration')
+                    and self._submit_asins_used() + item.asin_count > self.cfg.totals.max_submit_asins):
                 return self._set(t, "HELD", f"投入件数の上限（{self.cfg.totals.max_submit_asins}）を超えるため投入しません")
             others = pending_others(self.ledger, key, tolerate_needs_human=self._tolerate_needs_human())
             if others:
@@ -975,6 +976,20 @@ class Engine:
                  "NOT_SUBMITTED": ("FAILED", "送信されていないことを確認しました。resumeで再試行します（試行は最大2回）"),
                  "REFUSED": ("HELD", "")}.get(r.kind, ("FAILED", r.kind))
         self._set(t, label[0], (label[1] + " " + (r.detail or "")).strip())
+        if r.kind in ("UNKNOWN", "AMBIGUOUS"):
+            self._isolate_uncertain_submission(key)
+
+    def _isolate_uncertain_submission(self, key: str) -> bool:
+        """継続が明示された運用では、この1件を再送不可のまま分離し、他の入力を止めない。"""
+        if not self._tolerate_needs_human():
+            return False
+        with self.ledger.key_lock(key):
+            st = self.ledger.state(key)
+            if st.state not in ("UNKNOWN", "AMBIGUOUS") or st.needs_human is not None:
+                return False
+            self.ledger.append(key, "NEEDS_HUMAN", via="continue_independent_submissions",
+                reason="継続設定に従い、この投入だけを確認待ちに分離。保存データ・占有を保持し再送せず、他の未送信分を進めます")
+            return True
 
     def _submit_kwargs(self) -> dict:
         """登録の自動復旧（#102）の設定をsubmit_itemへ渡す。無効（既定）なら空＝従来どおり。"""
@@ -1026,6 +1041,7 @@ class Engine:
         if r.kind == "MEMO_UNSAVED":
             return self._set(t, "FAILED", f"実行IDは特定済みですがメモ未保存です。次の確認でメモ保存から再開します（ASINは再投入しません）: {r.detail}")
         flagged = escalate_if_stale(self.ledger, item.key, after_minutes=a.needs_human_after_minutes, now=self.now())
+        flagged = self._isolate_uncertain_submission(item.key) or flagged
         note = "（人の判断待ちに記録しました。再送はしません）" if flagged or self.ledger.state(item.key).needs_human else ""
         self._set(t, "UNKNOWN", f"結果不明の自動照合: {r.kind} {r.detail}{note}"[:480], recover=r.kind, needs_human=bool(note))
 

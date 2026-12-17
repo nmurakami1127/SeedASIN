@@ -32,7 +32,8 @@ def register_saved(cfg, factory, ports, allow_keys=(), *, now=None, only_keys=No
         if auto.enabled:
             _auto_grant(ledger, auto, now or datetime.now(timezone.utc), only)
         entries = ledger.all_states()
-        st = State(store.new_id(), now_iso(), cfg.to_dict(), cfg.sha256())
+        st = State(store.new_id(), now_iso(), cfg.to_dict(), cfg.sha256(),
+                   flags={'standalone_registration': True})
         ordered = list(entries.items())
         if auto.enabled:  # 結果不明の自動照合を最初に（後続の投入が「別の投入が未完了」で止まらないように）。次に実行ID確定済み、最後に新規
             rank = {'UNKNOWN': 0, 'DUPLICATE_DELETE_WAIT': 0, 'RUN_IDENTIFIED': 1, 'MEMO_SAVED': 1}

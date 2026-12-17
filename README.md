@@ -398,6 +398,9 @@ python -m seller_performance.cli watch-activity --days 7
 
 保存済みの投入計画を登録するときだけ、プロジェクトディレクトリから
 `.venv\Scripts\python.exe exports\run_bulk_registration.py` を明示起動する。
+保存済み入力は1回5,000 ASIN以下のまま順に登録し、50,000 ASINごとの区切りは設けない。
+`auto_registration.continue_past_needs_human=true` の場合、結果不明の入力はその1件だけ
+再送不可の確認待ちとして履歴・占有を保持し、後続の独立した未送信入力を進める。
 これは一回の実行で、定期起動しない。登録時のログイン操作は人が行う。
 探索のworkflow状態とは別の `exports/tool_submission/registration` に実行状態を保存し、
 共通の投入台帳を通じて重複・結果不明の再送・元CSV未保全を防ぐ。
